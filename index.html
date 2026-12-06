@@ -106,7 +106,7 @@ button:focus-visible,a:focus-visible{outline:.7cqw solid var(--cyan);outline-off
 </head>
 <body>
 <main class='stage' id='stage'>
-  <canvas id='cv' aria-label='Game area. Drag left and right, or use the arrow keys, to move your stray.'></canvas>
+  <canvas id='cv' aria-label='Game area. Drag left and right, or use the arrow keys, to move your stray. Press Escape to pause.'></canvas>
 
   <section class='ov' id='select' aria-label='Choose your stray'>
     <h1 class='title'>CHOOSE<br>YOUR STRAYS</h1>
@@ -114,7 +114,7 @@ button:focus-visible,a:focus-visible{outline:.7cqw solid var(--cyan);outline-off
     <div class='grid' id='grid' role='radiogroup' aria-label='Stray'></div>
     <div class='foot'>
       <button class='btn pulse' id='start' type='button'>START</button>
-      <div class='small' id='hint'>Drag or use ← → to move · Best <span id='best'>0</span></div>
+      <div class='small' id='hint'>Drag or use ← → to move · Esc to pause · Best <span id='best'>0</span></div>
       <div class='credit'>
         <strong>Made for fun, with love for the Strays community.</strong>
         <span>An unofficial fan project. Not affiliated with the Strays team.</span>
@@ -509,7 +509,7 @@ let lastResult = null, paused = false;
 function newGame(){
   const S = STRAYS[sel];
   g = {S, t:0, ready:1.1, score:0, combo:0, bestCombo:0, hp:S.hp, maxHp:S.hp, catches:0, golds:0,
-       items:[], parts:[], texts:[], spawn:.5, px:W/2, tx:W/2, shake:0, flash:0, flashC:'255,77,94', dying:0, pop:0, hurt:0, airT:-1, landT:0, party:0, scare:0, say:null, boss:null, nextBoss:25, dodged:0, deathBy:'cuke'};
+       items:[], parts:[], texts:[], spawn:.5, px:W/2, tx:W/2, shake:0, flash:0, flashC:'255,77,94', dying:0, pop:0, hurt:0, airT:-1, landT:0, party:0, scare:0, say:null, boss:null, nextBoss:25, dodged:0, deathBy:'cuke', dot:null};
 }
 const PY = H - 108;
 const FY = PY + 36, SPR_H = 165;   // feet line and sprite height
@@ -553,9 +553,30 @@ const SAY = {
   pika:['pika pika ⚡','zoomies!','gotta catch em all','too fast 💨'],
   bag:['bag life 🛍️','tough as paper','fish fear me','crinkle crinkle']
 };
-const QUIPS = ['{n} got cucumbered 🥒','{n} fought the cucumber. The cucumber won.','{n} saw a cucumber and left the chat 💨','{n} is now cucumber salad 🥗','{n} needs a long nap 😴'];
+const QUIPS = ['{n} got cucumbered 🥒','{n} fought the cucumber. The cucumber won.','{n} saw a cucumber and left the chat 💨','{n} is now cucumber salad 🥗','{n} needs a long nap 😴','{n} tried to befriend the cucumber. It went badly.','{n} blames the laser dot. Always the dot. 🔴','{n} has left the building (and a small puddle) 💦'];
 const BQUIPS = ['{n} got flattened by Big Cuke 🥒💥','{n} vs GIANT cucumber: 0 - 1','Big Cuke says hi. {n} says AAAH.'];
 const pickQuip = () => { const a = g.deathBy === 'boss' ? BQUIPS : QUIPS; return a[Math.floor(Math.random()*a.length)].replace('{n}', g.S.name); };
+const FUNNY = ['mlem 😋','tastes like points','nom nom nom','is this legal??','i regret nothing','fish > everything','who put this here?','sir this is a Wendys','delicious. next.','no thoughts, just fish'];
+function updateDot(dt){
+  if (g.nextDot === undefined) g.nextDot = 14;
+  if (!g.dot) {
+    if (g.boss) return;
+    g.nextDot -= dt;
+    if (g.nextDot <= 0) { g.dot = {t:4.5, ph:rand(0,6.28), x:W/2}; g.nextDot = rand(18,26); floatText(g.px, PY-170, 'LASER DOT!! 🔴', '#ff4d5e'); sayLine('...is that a DOT?? 👀'); }
+    return;
+  }
+  const d = g.dot; d.t -= dt;
+  d.x = clamp(W/2 + Math.sin(g.t*2.3 + d.ph)*W*.38 + Math.sin(g.t*5.1)*28, 24, W-24);
+  g.tx = clamp(g.tx + (d.x - g.tx)*Math.min(1, 1.1*dt), 30, W-30);          // cat cannot resist
+  if (Math.abs(d.x - g.px) < 28) { const p = 100 * mult() * (g.party > 0 ? 2 : 1); g.score += p; floatText(g.px, PY-150, 'GOT IT. +' + p, '#ff8b97'); sayLine('it was nothing. 😐'); burst(g.px, FY+10, '#ff4d5e', 14); g.dot = null; return; }
+  if (d.t <= 0) { sayLine('it got away 😿'); g.dot = null; }
+}
+function drawDot(){
+  if (!g.dot) return; const d = g.dot, y = FY + 14, a = clamp(d.t, 0, 1);
+  ctx.save(); ctx.globalAlpha = a; ctx.shadowColor = '#ff2d3d'; ctx.shadowBlur = 22; ctx.fillStyle = '#ff2d3d';
+  ctx.beginPath(); ctx.arc(d.x, y, 8 + Math.sin(g.t*30)*1.5, 0, 6.283); ctx.fill();
+  ctx.fillStyle = '#ffd0d4'; ctx.beginPath(); ctx.arc(d.x, y, 3, 0, 6.283); ctx.fill(); ctx.restore();
+}
 function sayLine(s){ const L = SAY[g.S.id]; g.say = {s: s || L[Math.floor(g.combo/5) % L.length], life:1.7}; }
 function startParty(){
   g.partyMax = g.S.id === 'bandit' ? 12 : 8; g.party = g.partyMax; g.pop = 1; g.flash = .35; g.flashC = '160,255,120';
@@ -661,7 +682,7 @@ function update(dt){
   if (mode === 'play') {
     g.spawn -= dt;
     if (g.spawn <= 0) { spawnItem(); const lvl = Math.min(1, g.t/90); g.spawn = (0.95 - 0.6*lvl) * rand(.8,1.2) * (g.party > 0 ? .45 : 1); }
-    updateBoss(dt);
+    updateBoss(dt); updateDot(dt);
     const half = 84 * S.catchW / 2;
     // leap: when a fish falls into reach above the stray it jumps up to snatch it (never if a cucumber is close)
     if (g.airT >= 0) { g.airT += dt; if (g.airT >= JUMP_DUR) { g.airT = -1; g.landT = .18; burst(g.px, FY - 4, '#c9d3ff', 6); } }
@@ -687,7 +708,8 @@ function update(dt){
         if (it.type === 'cuke') { hit(); if (mode !== 'play') break; continue; }
         if (it.type === 'nip') { startParty(); continue; }
         g.combo++; g.bestCombo = Math.max(g.bestCombo, g.combo);
-        const m = mult() * (g.party > 0 ? 2 : 1); g.pop = 1; sfx(it.type === 'gold' ? (ah > 25 ? 'pussy' : 'gold') : 'pop', g.combo);
+        const m = mult() * (g.party > 0 ? 2 : 1); g.pop = 1;
+        if (!g.say && Math.random() < .07) sayLine(FUNNY[Math.floor(Math.random()*FUNNY.length)]); sfx(it.type === 'gold' ? (ah > 25 ? 'pussy' : 'gold') : 'pop', g.combo);
         if (it.type === 'fish') { g.catches++; const air = ah > 25, p = 10*m + (air ? 5*m : 0); g.score += p; floatText(it.x, PY-135-ah, '+'+p+(air?' AIR':''), air ? '#ffffff' : '#8ff3ff'); burst(it.x, it.y, '#38e8ff', 8); }
         else { g.golds++; const p = 50*m + (ah > 25 ? 10*m : 0); g.score += p; g.hp = Math.min(g.maxHp, g.hp+1); floatText(it.x, PY-135-ah, '+'+p+(ah > 25 ? ' AIR YUM' : ' YUM'), '#ffd23f'); burst(it.x, it.y, '#ffd23f', 14); g.flash = .18; g.flashC = '255,210,63'; }
         if (g.combo > 0 && g.combo % 5 === 0) { floatText(g.px, PY-175, 'MEOW x' + g.combo, '#ffd23f'); sfx('meow'); sayLine(); if (g.combo % 10 === 0) setTimeout(() => sfx('boing'), 380); }
@@ -856,7 +878,7 @@ function drawFrame(t){
   if (g && mode !== 'select' && mode !== 'over') {
     for (const it of g.items) it.type==='fish' ? drawFish(it) : it.type==='gold' ? drawGold(it) : it.type==='nip' ? drawNip(it) : drawCuke(it);
     drawPlayer();
-    drawBoss();
+    drawBoss(); drawDot();
     for (const p of g.parts) { ctx.globalAlpha = clamp(p.life/p.max,0,1); ctx.fillStyle = p.color; ctx.fillRect(p.x,p.y,3,3); }
     ctx.globalAlpha = 1;
     ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
@@ -870,7 +892,7 @@ function drawFrame(t){
     }
   }
   ctx.restore();
-  if (paused) { ctx.fillStyle = 'rgba(4,6,18,.78)'; ctx.fillRect(0,0,W,H); ctx.textAlign = 'center'; ctx.fillStyle = '#ffd23f'; ctx.font = '40px Bungee, Impact, sans-serif'; ctx.fillText('PAUSED', W/2, H*.46); ctx.fillStyle = '#eaeeff'; ctx.font = '700 15px Chakra Petch, sans-serif'; ctx.fillText('Tap to resume', W/2, H*.46 + 32); }
+  if (paused) { ctx.fillStyle = 'rgba(4,6,18,.78)'; ctx.fillRect(0,0,W,H); ctx.textAlign = 'center'; ctx.fillStyle = '#ffd23f'; ctx.font = '40px Bungee, Impact, sans-serif'; ctx.fillText('PAUSED', W/2, H*.46); ctx.fillStyle = '#eaeeff'; ctx.font = '700 15px Chakra Petch, sans-serif'; ctx.fillText('Tap or press Esc to resume', W/2, H*.46 + 32); }
 }
 
 let prev = performance.now();
